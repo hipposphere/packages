@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Require build 5 to support current build_runner versions.
+
 ## 0.2.0
 
 - Generate sealed Dart unions for discriminated `oneOf`/`anyOf` schemas whose
