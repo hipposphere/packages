@@ -1,5 +1,6 @@
 import 'json_discriminator.dart';
 import 'json_encodable.dart';
+import 'json_schema_parser.dart';
 
 /// JSON Schema primitive type keywords supported by this package.
 enum JsonSchemaType {
@@ -157,6 +158,17 @@ sealed class JsonSchema implements JsonEncodable {
   ///
   /// Serialization omits a `type` keyword, which means any JSON value is
   /// accepted by consumers that follow JSON Schema semantics.
+  /// Parses a decoded JSON Schema document into the typed model.
+  ///
+  /// `type` (including `[type, "null"]` for [nullable]), `$ref`, `anyOf`,
+  /// `oneOf`, `allOf`, `properties`, `required`, `additionalProperties`,
+  /// `items`, `$defs` (and the older `definitions`), `enum`, `default`,
+  /// `format`, string lengths, `pattern`, and numeric bounds map to typed
+  /// fields. Every other keyword is kept in [extensions], so
+  /// `JsonSchema.fromJson(json).toJson()` round-trips. A schema whose `type`
+  /// lists several non-null types becomes a [JsonRawSchema].
+  factory JsonSchema.fromJson(Map<String, Object?> json) => parseJsonSchema(json);
+
   const factory JsonSchema.any({
     String? id,
     String? title,
@@ -179,6 +191,7 @@ sealed class JsonSchema implements JsonEncodable {
     Map<String, JsonSchema> properties,
     List<String> required,
     bool? additionalProperties,
+    Map<String, JsonSchema> definitions,
     Map<String, Object?> extensions,
   }) = JsonObjectSchema;
 
@@ -526,6 +539,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     this.properties = const <String, JsonSchema>{},
     this.required = const <String>[],
     this.additionalProperties,
+    this.definitions = const <String, JsonSchema>{},
   }) : super(type: JsonSchemaType.object);
 
   /// Schemas keyed by JSON object field name.
@@ -536,6 +550,12 @@ final class JsonObjectSchema extends _JsonTypedSchema {
 
   /// Whether fields outside [properties] are accepted.
   final bool? additionalProperties;
+
+  /// Named reusable schemas, serialized under `$defs`.
+  ///
+  /// Reference one with [JsonReferenceSchema.definition] and resolve it with
+  /// [JsonSchemaReferences.resolveReference].
+  final Map<String, JsonSchema> definitions;
 
   @override
   JsonObjectSchema copyWith({
@@ -548,6 +568,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     Map<String, JsonSchema>? properties,
     List<String>? required,
     bool? additionalProperties,
+    Map<String, JsonSchema>? definitions,
   }) => JsonObjectSchema(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -558,6 +579,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     properties: properties ?? this.properties,
     required: required ?? this.required,
     additionalProperties: additionalProperties ?? this.additionalProperties,
+    definitions: definitions ?? this.definitions,
   );
 
   @override
@@ -569,6 +591,10 @@ final class JsonObjectSchema extends _JsonTypedSchema {
         },
       if (required.isNotEmpty) 'required': required.toList(growable: false),
       'additionalProperties': ?additionalProperties,
+      if (definitions.isNotEmpty)
+        r'$defs': <String, Object?>{
+          for (final entry in definitions.entries) entry.key: entry.value.toJson(),
+        },
     };
   }
 }
@@ -1021,8 +1047,32 @@ final class JsonReferenceSchema extends JsonSchema {
   }) : ref = '#/components/schemas/$schemaId',
        super._();
 
+  /// Creates a reference to the root schema's `$defs` entry [name].
+  JsonReferenceSchema.definition(
+    String name, {
+    super.id,
+    super.title,
+    super.description,
+    super.enumValues,
+    super.extensions,
+  }) : ref = '#/\$defs/${_escapePointerSegment(name)}',
+       super._();
+
   /// Reference target written to the `$ref` keyword.
   final String ref;
+
+  /// The `$defs` entry this reference names, or `null` when [ref] points
+  /// elsewhere.
+  String? get definitionName {
+    for (final prefix in const [r'#/$defs/', '#/definitions/']) {
+      if (ref.startsWith(prefix)) {
+        final segment = ref.substring(prefix.length);
+        if (segment.isEmpty || segment.contains('/')) return null;
+        return segment.replaceAll('~1', '/').replaceAll('~0', '~');
+      }
+    }
+    return null;
+  }
 
   @override
   JsonReferenceSchema copyWith({
@@ -1134,3 +1184,5 @@ final class JsonRawSchema extends JsonSchema {
     return value is String ? value : null;
   }
 }
+
+String _escapePointerSegment(String segment) => segment.replaceAll('~', '~0').replaceAll('/', '~1');

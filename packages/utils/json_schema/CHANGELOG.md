@@ -1,3 +1,17 @@
+## 0.2.2
+
+- Add `JsonObjectSchema.definitions`, serialized under `$defs`, for named
+  reusable types.
+- Add `JsonReferenceSchema.definition(name)` and `definitionName` for
+  `#/$defs/<name>` references.
+- Add `JsonSchemaPath.definition`, `JsonSchemaDefinitionStep`, and parsing
+  with `JsonSchemaPath.fromJsonPointer` / `fromReference`; `walkJsonSchema`
+  visits definitions.
+- Add the `JsonSchemaReferences` extension: `resolveReference`, `dereference`
+  (cycle-safe), `definitions`, and `referencesTo`.
+- Add `JsonSchema.fromJson`, which parses a decoded document into the typed
+  model and keeps unknown keywords in `extensions`, so documents round-trip.
+
 ## 0.2.1
 
 - Add `extensions` to every `JsonSchema` kind, factory, and `copyWith`: custom

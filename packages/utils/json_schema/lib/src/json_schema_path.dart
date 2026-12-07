@@ -33,6 +33,21 @@ final class JsonSchemaItemsStep extends JsonSchemaPathStep {
   int get hashCode => 0x4a534953;
 }
 
+/// Selects a named `$defs` entry from a [JsonObjectSchema].
+final class JsonSchemaDefinitionStep extends JsonSchemaPathStep {
+  /// Creates a definition step for [name].
+  const JsonSchemaDefinitionStep(this.name);
+
+  /// Definition name, the key under `$defs`.
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is JsonSchemaDefinitionStep && name == other.name;
+
+  @override
+  int get hashCode => Object.hash(JsonSchemaDefinitionStep, name);
+}
+
 /// Selects one branch from a [JsonCompositeSchema].
 final class JsonSchemaBranchStep extends JsonSchemaPathStep {
   /// Creates a composite branch step.
@@ -85,6 +100,10 @@ final class JsonSchemaPath {
   JsonSchemaPath property(String name) =>
       JsonSchemaPath._(<JsonSchemaPathStep>[...steps, JsonSchemaPropertyStep(name)]);
 
+  /// Returns a path selecting the `$defs` entry [name].
+  JsonSchemaPath definition(String name) =>
+      JsonSchemaPath._(<JsonSchemaPathStep>[...steps, JsonSchemaDefinitionStep(name)]);
+
   /// Returns a path selecting an array's item schema.
   JsonSchemaPath get items =>
       JsonSchemaPath._(<JsonSchemaPathStep>[...steps, const JsonSchemaItemsStep()]);
@@ -100,6 +119,54 @@ final class JsonSchemaPath {
   /// Returns a path selecting branch [index] from an `allOf` schema.
   JsonSchemaPath allOf(int index) =>
       JsonSchemaPath._(<JsonSchemaPathStep>[...steps, JsonSchemaBranchStep('allOf', index)]);
+
+  /// Parses a pointer into [JsonSchema.toJson] output back into typed steps.
+  ///
+  /// Accepts `properties/<name>`, `items`, `$defs/<name>` (and the older
+  /// `definitions/<name>`), and `anyOf|oneOf|allOf/<index>` segments. Returns
+  /// `null` for any other pointer.
+  static JsonSchemaPath? fromJsonPointer(JsonPointer pointer) {
+    final steps = <JsonSchemaPathStep>[];
+    final segments = pointer.segments;
+    var index = 0;
+    while (index < segments.length) {
+      final segment = segments[index];
+      if (segment == 'items') {
+        steps.add(const JsonSchemaItemsStep());
+        index++;
+        continue;
+      }
+      if (index + 1 >= segments.length) return null;
+      final argument = segments[index + 1];
+      switch (segment) {
+        case 'properties':
+          steps.add(JsonSchemaPropertyStep(argument));
+        case r'$defs' || 'definitions':
+          steps.add(JsonSchemaDefinitionStep(argument));
+        case 'anyOf' || 'oneOf' || 'allOf':
+          final branch = int.tryParse(argument);
+          if (branch == null || branch < 0) return null;
+          steps.add(JsonSchemaBranchStep(segment, branch));
+        default:
+          return null;
+      }
+      index += 2;
+    }
+    return JsonSchemaPath._(steps);
+  }
+
+  /// Parses a local reference such as `#/$defs/Case` into a path. Returns
+  /// `null` for remote references and unsupported pointers.
+  static JsonSchemaPath? fromReference(String reference) {
+    if (!reference.startsWith('#')) return null;
+    try {
+      return fromJsonPointer(JsonPointer(Uri.decodeComponent(reference.substring(1))));
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+  }
 
   /// Returns this path without its final step.
   ///
@@ -139,6 +206,8 @@ final class JsonSchemaPath {
           pointer = pointer.child('properties').child(name);
         case JsonSchemaItemsStep():
           pointer = pointer.child('items');
+        case JsonSchemaDefinitionStep(:final name):
+          pointer = pointer.child(r'$defs').child(name);
         case JsonSchemaBranchStep(:final keyword, :final index):
           pointer = pointer.child(keyword).child('$index');
       }
@@ -186,9 +255,12 @@ Iterable<JsonSchemaNode> walkJsonSchema(JsonSchema schema) sync* {
 Iterable<JsonSchemaNode> _walk(JsonSchema schema, JsonSchemaPath path) sync* {
   yield JsonSchemaNode(path: path, schema: schema);
   switch (schema) {
-    case JsonObjectSchema(:final properties):
+    case JsonObjectSchema(:final properties, :final definitions):
       for (final entry in properties.entries) {
         yield* _walk(entry.value, path.property(entry.key));
+      }
+      for (final entry in definitions.entries) {
+        yield* _walk(entry.value, path.definition(entry.key));
       }
     case JsonArraySchema(items: final items?):
       yield* _walk(items, path.items);
@@ -211,6 +283,8 @@ Iterable<JsonSchemaNode> _walk(JsonSchema schema, JsonSchemaPath path) sync* {
 
 JsonSchema? _childAt(JsonSchema schema, JsonSchemaPathStep step) => switch ((schema, step)) {
   (JsonObjectSchema(:final properties), JsonSchemaPropertyStep(:final name)) => properties[name],
+  (JsonObjectSchema(:final definitions), JsonSchemaDefinitionStep(:final name)) =>
+    definitions[name],
   (JsonArraySchema(:final items), JsonSchemaItemsStep()) => items,
   (
     JsonCompositeSchema(:final keyword, :final schemas),
@@ -236,6 +310,9 @@ JsonSchema? _replaceAt(
   return switch ((current, step)) {
     (final JsonObjectSchema object, JsonSchemaPropertyStep(:final name)) => object.copyWith(
       properties: <String, JsonSchema>{...object.properties, name: updatedChild},
+    ),
+    (final JsonObjectSchema object, JsonSchemaDefinitionStep(:final name)) => object.copyWith(
+      definitions: <String, JsonSchema>{...object.definitions, name: updatedChild},
     ),
     (final JsonArraySchema array, JsonSchemaItemsStep()) => array.copyWith(items: updatedChild),
     (final JsonCompositeSchema composite, JsonSchemaBranchStep(:final index)) => composite.copyWith(
