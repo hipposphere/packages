@@ -18,6 +18,43 @@ pair this package with `json_schema_gen`. `JsonSchema` and generated JSON model
 objects implement `JsonEncodable`, the shared contract for values exposing a
 JSON-friendly `toJson()` representation.
 
+## Custom keywords and string constraints
+
+Every schema kind and factory accepts `extensions`, a map of extra JSON Schema
+keywords merged into `toJson()`. Use it for vendor keywords the typed model
+does not represent. String schemas also accept `minLength`, `maxLength`, and
+`pattern`:
+
+```dart
+const subject = JsonSchema.object(
+  properties: {
+    'patient': JsonSchema.string(
+      format: 'resource',
+      extensions: {'x-resource': 'Patient', 'x-picker': 'patient'},
+    ),
+    'note': JsonSchema.string(
+      maxLength: 500,
+      pattern: r'^\S',
+      extensions: {
+        'titles': {'de': 'Notiz', 'en': 'Note'},
+      },
+    ),
+  },
+);
+```
+
+Extensions are written after the schema's own keywords. When an extension key
+collides with a keyword the schema emits itself (for example `format` while
+`format:` is also set), the schema's keyword wins and an assert fails in debug
+mode; release builds drop the extension value. Keys the schema does not emit
+are always written, so prefer the typed parameter when one exists.
+`copyWith(extensions: ...)` replaces the whole map.
+
+This package does not parse JSON documents into typed schemas. Wrap an existing
+map in `JsonSchema.raw` to keep every keyword as is; `json_schema_gen` rebuilds
+typed schemas from Dart constants and does not carry `extensions`, `minLength`,
+`maxLength`, or `pattern` into generated code yet.
+
 ## Discriminated unions and null
 
 `JsonSchema.oneOf` and `JsonSchema.anyOf` accept an OpenAPI

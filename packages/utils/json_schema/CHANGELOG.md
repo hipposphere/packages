@@ -1,3 +1,13 @@
+## 0.2.1
+
+- Add `extensions` to every `JsonSchema` kind, factory, and `copyWith`: custom
+  keywords such as `x-picker` merged into `toJson()`. Keywords the schema emits
+  itself win over colliding extension keys, and an assert rejects the collision
+  in debug mode.
+- Add `minLength`, `maxLength`, and `pattern` to `JsonSchema.string` and
+  `JsonStringSchema`, serialized under the JSON Schema keywords of the same
+  names.
+
 ## 0.2.0
 
 - Add `JsonDiscriminator` for `JsonSchema.oneOf` and `JsonSchema.anyOf`,

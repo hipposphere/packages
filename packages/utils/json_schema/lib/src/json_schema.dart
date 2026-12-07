@@ -150,6 +150,7 @@ sealed class JsonSchema implements JsonEncodable {
     this.description,
     this.enumValues = const <Object?>[],
     this.nullable = false,
+    this.extensions = const <String, Object?>{},
   });
 
   /// Describes a value with no additional constraints.
@@ -161,6 +162,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? title,
     String? description,
     List<Object?> enumValues,
+    Map<String, Object?> extensions,
   }) = JsonAnySchema;
 
   /// Describes a JSON object.
@@ -177,6 +179,7 @@ sealed class JsonSchema implements JsonEncodable {
     Map<String, JsonSchema> properties,
     List<String> required,
     bool? additionalProperties,
+    Map<String, Object?> extensions,
   }) = JsonObjectSchema;
 
   /// Describes a JSON array.
@@ -189,6 +192,7 @@ sealed class JsonSchema implements JsonEncodable {
     List<Object?> enumValues,
     bool nullable,
     JsonSchema? items,
+    Map<String, Object?> extensions,
   }) = JsonArraySchema;
 
   /// Describes a value that may match any schema in [schemas].
@@ -205,6 +209,7 @@ sealed class JsonSchema implements JsonEncodable {
     bool nullable,
     JsonDiscriminator? discriminator,
     DartSchemaType? dartType,
+    Map<String, Object?> extensions,
   }) = JsonAnyOfSchema;
 
   /// Describes a value that should match exactly one schema in [schemas].
@@ -233,6 +238,7 @@ sealed class JsonSchema implements JsonEncodable {
     bool nullable,
     JsonDiscriminator? discriminator,
     DartSchemaType? dartType,
+    Map<String, Object?> extensions,
   }) = JsonOneOfSchema;
 
   /// Describes a value that should satisfy every schema in [schemas].
@@ -247,6 +253,7 @@ sealed class JsonSchema implements JsonEncodable {
     List<Object?> enumValues,
     bool nullable,
     DartSchemaType? dartType,
+    Map<String, Object?> extensions,
   }) = JsonAllOfSchema;
 
   /// Describes a JSON string.
@@ -256,7 +263,9 @@ sealed class JsonSchema implements JsonEncodable {
   /// `decimal`, and `int64` where relevant. [dartType] can bind the string to a
   /// richer Dart type, for example a string-backed extension type, without
   /// changing the serialized JSON Schema. [defaultValue] is serialized as the
-  /// JSON Schema `default` annotation.
+  /// JSON Schema `default` annotation. [minLength] and [maxLength] are
+  /// inclusive length bounds and [pattern] is an ECMA-262 regular expression,
+  /// serialized under the JSON Schema keywords of the same names.
   const factory JsonSchema.string({
     String? id,
     String? title,
@@ -265,7 +274,11 @@ sealed class JsonSchema implements JsonEncodable {
     bool nullable,
     String? defaultValue,
     String? format,
+    int? minLength,
+    int? maxLength,
+    String? pattern,
     DartSchemaType? dartType,
+    Map<String, Object?> extensions,
   }) = JsonStringSchema;
 
   /// Describes a JSON integer.
@@ -283,6 +296,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? format,
     num? minimum,
     num? maximum,
+    Map<String, Object?> extensions,
   }) = JsonIntegerSchema;
 
   /// Describes a JSON number.
@@ -300,6 +314,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? format,
     num? minimum,
     num? maximum,
+    Map<String, Object?> extensions,
   }) = JsonNumberSchema;
 
   /// Describes a JSON boolean. [defaultValue] is serialized as the JSON Schema
@@ -311,6 +326,7 @@ sealed class JsonSchema implements JsonEncodable {
     List<Object?> enumValues,
     bool nullable,
     bool? defaultValue,
+    Map<String, Object?> extensions,
   }) = JsonBooleanSchema;
 
   /// Describes a JSON Schema `$ref`.
@@ -322,6 +338,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? title,
     String? description,
     List<Object?> enumValues,
+    Map<String, Object?> extensions,
   }) = JsonReferenceSchema;
 
   /// Describes a `$ref` into the OpenAPI components schema registry.
@@ -333,6 +350,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? title,
     String? description,
     List<Object?> enumValues,
+    Map<String, Object?> extensions,
   }) = JsonReferenceSchema.component;
 
   /// Describes the JSON `null` value.
@@ -340,14 +358,22 @@ sealed class JsonSchema implements JsonEncodable {
   /// Serializes as `{"type": "null"}`. Combine it with another schema in
   /// [JsonSchema.anyOf] to describe an optional value the way OpenAPI 3.1 and
   /// JSON Schema 2020-12 documents do.
-  const factory JsonSchema.nullType({String? id, String? title, String? description}) =
-      JsonNullSchema;
+  const factory JsonSchema.nullType({
+    String? id,
+    String? title,
+    String? description,
+    Map<String, Object?> extensions,
+  }) = JsonNullSchema;
 
   /// Wraps an already-built JSON Schema map.
   ///
   /// Prefer typed factories for generated Dart contracts. Use [raw] when a
   /// schema keyword is not represented by the typed model yet.
-  const factory JsonSchema.raw(Map<String, Object?> schema, {String? id}) = JsonRawSchema;
+  const factory JsonSchema.raw(
+    Map<String, Object?> schema, {
+    String? id,
+    Map<String, Object?> extensions,
+  }) = JsonRawSchema;
 
   /// Optional JSON Schema `$id`.
   final String? id;
@@ -364,6 +390,21 @@ sealed class JsonSchema implements JsonEncodable {
   /// Whether this schema also allows JSON `null`.
   final bool nullable;
 
+  /// Custom JSON Schema keywords merged into [toJson].
+  ///
+  /// Use this for keywords the typed model does not represent, such as vendor
+  /// extensions (`x-picker`, `x-resource`) or editor annotations. Values must
+  /// be JSON-compatible. Every schema kind accepts extensions, and nested
+  /// schemas serialize their own extensions in place.
+  ///
+  /// Keywords the schema emits itself win over a colliding extension key: the
+  /// extension value is dropped from [toJson], and an assert rejects the
+  /// collision in debug mode. Only keywords actually emitted count, so
+  /// `JsonSchema.string(extensions: {'format': 'resource'})` writes
+  /// `format: resource`, while also setting `format:` is a collision. Prefer
+  /// the typed parameter when one exists.
+  final Map<String, Object?> extensions;
+
   /// Returns a schema of the same runtime type with selected values replaced.
   ///
   /// A `null` argument keeps the existing value. Construct a schema directly
@@ -374,6 +415,7 @@ sealed class JsonSchema implements JsonEncodable {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
   });
 
   /// Serializes this schema into a JSON-compatible map.
@@ -381,13 +423,32 @@ sealed class JsonSchema implements JsonEncodable {
   /// Dart-only metadata such as [DartSchemaType] is intentionally omitted.
   @override
   Map<String, Object?> toJson() {
-    return <String, Object?>{
+    return _withExtensions(<String, Object?>{
       r'$id': ?id,
       'title': ?title,
       'description': ?description,
       if (enumValues.isNotEmpty) 'enum': enumValues.toList(growable: false),
       ...toJsonKeywords(),
-    };
+    });
+  }
+
+  /// Appends [extensions] to [keywords] without overriding emitted keywords.
+  Map<String, Object?> _withExtensions(Map<String, Object?> keywords) {
+    if (extensions.isEmpty) return keywords;
+    assert(() {
+      final collisions = extensions.keys.where(keywords.containsKey).toList();
+      if (collisions.isNotEmpty) {
+        throw StateError(
+          'JsonSchema extensions collide with keywords the schema emits itself: '
+          '${collisions.join(', ')}. Use the typed parameter instead.',
+        );
+      }
+      return true;
+    }());
+    for (final entry in extensions.entries) {
+      keywords.putIfAbsent(entry.key, () => entry.value);
+    }
+    return keywords;
   }
 
   /// Serializes the schema-specific JSON Schema keywords.
@@ -404,6 +465,7 @@ abstract base class _JsonTypedSchema extends JsonSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable,
   }) : super._();
 
@@ -423,7 +485,13 @@ abstract base class _JsonTypedSchema extends JsonSchema {
 /// JSON Schema value that accepts any JSON value.
 final class JsonAnySchema extends JsonSchema {
   /// Creates an unconstrained JSON Schema value.
-  const JsonAnySchema({super.id, super.title, super.description, super.enumValues}) : super._();
+  const JsonAnySchema({
+    super.id,
+    super.title,
+    super.description,
+    super.enumValues,
+    super.extensions,
+  }) : super._();
 
   @override
   JsonAnySchema copyWith({
@@ -432,10 +500,12 @@ final class JsonAnySchema extends JsonSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
   }) => JsonAnySchema(
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
   );
 
@@ -451,6 +521,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.properties = const <String, JsonSchema>{},
     this.required = const <String>[],
@@ -473,6 +544,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     Map<String, JsonSchema>? properties,
     List<String>? required,
     bool? additionalProperties,
@@ -480,6 +552,7 @@ final class JsonObjectSchema extends _JsonTypedSchema {
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     properties: properties ?? this.properties,
@@ -508,6 +581,7 @@ final class JsonArraySchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.items,
   }) : super(type: JsonSchemaType.array);
@@ -522,11 +596,13 @@ final class JsonArraySchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     JsonSchema? items,
   }) => JsonArraySchema(
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     items: items ?? this.items,
@@ -548,6 +624,7 @@ sealed class JsonCompositeSchema extends JsonSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.discriminator,
     this.dartType,
@@ -574,6 +651,7 @@ sealed class JsonCompositeSchema extends JsonSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     List<JsonSchema>? schemas,
     JsonDiscriminator? discriminator,
     DartSchemaType? dartType,
@@ -583,6 +661,7 @@ sealed class JsonCompositeSchema extends JsonSchema {
       id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
+      extensions: extensions ?? this.extensions,
       enumValues: enumValues ?? this.enumValues,
       nullable: nullable ?? this.nullable,
       discriminator: discriminator ?? this.discriminator,
@@ -593,6 +672,7 @@ sealed class JsonCompositeSchema extends JsonSchema {
       id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
+      extensions: extensions ?? this.extensions,
       enumValues: enumValues ?? this.enumValues,
       nullable: nullable ?? this.nullable,
       discriminator: discriminator ?? this.discriminator,
@@ -603,6 +683,7 @@ sealed class JsonCompositeSchema extends JsonSchema {
       id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
+      extensions: extensions ?? this.extensions,
       enumValues: enumValues ?? this.enumValues,
       nullable: nullable ?? this.nullable,
       dartType: dartType ?? this.dartType,
@@ -628,6 +709,7 @@ final class JsonAnyOfSchema extends JsonCompositeSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable,
     super.discriminator,
     super.dartType,
@@ -643,6 +725,7 @@ final class JsonOneOfSchema extends JsonCompositeSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable,
     super.discriminator,
     super.dartType,
@@ -658,6 +741,7 @@ final class JsonAllOfSchema extends JsonCompositeSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable,
     super.dartType,
   }) : super(keyword: 'allOf');
@@ -671,14 +755,34 @@ final class JsonStringSchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.defaultValue,
     this.format,
+    this.minLength,
+    this.maxLength,
+    this.pattern,
     this.dartType,
-  }) : super(type: JsonSchemaType.string);
+  }) : assert(minLength == null || minLength >= 0, 'minLength must be non-negative.'),
+       assert(maxLength == null || maxLength >= 0, 'maxLength must be non-negative.'),
+       assert(
+         minLength == null || maxLength == null || minLength <= maxLength,
+         'minLength must not exceed maxLength.',
+       ),
+       super(type: JsonSchemaType.string);
 
   /// Optional JSON Schema string `format`.
   final String? format;
+
+  /// Inclusive lower bound on the string length, serialized as `minLength`.
+  final int? minLength;
+
+  /// Inclusive upper bound on the string length, serialized as `maxLength`.
+  final int? maxLength;
+
+  /// ECMA-262 regular expression the string must match, serialized as
+  /// `pattern`.
+  final String? pattern;
 
   /// Optional JSON Schema `default` annotation.
   final String? defaultValue;
@@ -693,23 +797,37 @@ final class JsonStringSchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     String? defaultValue,
     String? format,
+    int? minLength,
+    int? maxLength,
+    String? pattern,
     DartSchemaType? dartType,
   }) => JsonStringSchema(
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     defaultValue: defaultValue ?? this.defaultValue,
     format: format ?? this.format,
+    minLength: minLength ?? this.minLength,
+    maxLength: maxLength ?? this.maxLength,
+    pattern: pattern ?? this.pattern,
     dartType: dartType ?? this.dartType,
   );
 
   @override
   Map<String, Object?> additionalKeywords() {
-    return <String, Object?>{'default': ?defaultValue, 'format': ?format};
+    return <String, Object?>{
+      'default': ?defaultValue,
+      'format': ?format,
+      'minLength': ?minLength,
+      'maxLength': ?maxLength,
+      'pattern': ?pattern,
+    };
   }
 }
 
@@ -721,6 +839,7 @@ final class JsonIntegerSchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.defaultValue,
     this.format,
@@ -747,6 +866,7 @@ final class JsonIntegerSchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     int? defaultValue,
     String? format,
     num? minimum,
@@ -755,6 +875,7 @@ final class JsonIntegerSchema extends _JsonTypedSchema {
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     defaultValue: defaultValue ?? this.defaultValue,
@@ -782,6 +903,7 @@ final class JsonNumberSchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.defaultValue,
     this.format,
@@ -808,6 +930,7 @@ final class JsonNumberSchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     num? defaultValue,
     String? format,
     num? minimum,
@@ -816,6 +939,7 @@ final class JsonNumberSchema extends _JsonTypedSchema {
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     defaultValue: defaultValue ?? this.defaultValue,
@@ -843,6 +967,7 @@ final class JsonBooleanSchema extends _JsonTypedSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
     super.nullable = false,
     this.defaultValue,
   }) : super(type: JsonSchemaType.boolean);
@@ -857,11 +982,13 @@ final class JsonBooleanSchema extends _JsonTypedSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     bool? defaultValue,
   }) => JsonBooleanSchema(
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
     nullable: nullable ?? this.nullable,
     defaultValue: defaultValue ?? this.defaultValue,
@@ -874,8 +1001,14 @@ final class JsonBooleanSchema extends _JsonTypedSchema {
 /// JSON Schema reference value.
 final class JsonReferenceSchema extends JsonSchema {
   /// Creates a reference to [ref].
-  const JsonReferenceSchema(this.ref, {super.id, super.title, super.description, super.enumValues})
-    : super._();
+  const JsonReferenceSchema(
+    this.ref, {
+    super.id,
+    super.title,
+    super.description,
+    super.enumValues,
+    super.extensions,
+  }) : super._();
 
   /// Creates a reference to an OpenAPI component schema.
   const JsonReferenceSchema.component(
@@ -884,6 +1017,7 @@ final class JsonReferenceSchema extends JsonSchema {
     super.title,
     super.description,
     super.enumValues,
+    super.extensions,
   }) : ref = '#/components/schemas/$schemaId',
        super._();
 
@@ -897,12 +1031,14 @@ final class JsonReferenceSchema extends JsonSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     String? ref,
   }) => JsonReferenceSchema(
     ref ?? this.ref,
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
     enumValues: enumValues ?? this.enumValues,
   );
 
@@ -913,7 +1049,8 @@ final class JsonReferenceSchema extends JsonSchema {
 /// JSON Schema `null` value.
 final class JsonNullSchema extends JsonSchema {
   /// Creates a schema accepting only JSON `null`.
-  const JsonNullSchema({super.id, super.title, super.description}) : super._(nullable: true);
+  const JsonNullSchema({super.id, super.title, super.description, super.extensions})
+    : super._(nullable: true);
 
   @override
   JsonNullSchema copyWith({
@@ -922,10 +1059,12 @@ final class JsonNullSchema extends JsonSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
   }) => JsonNullSchema(
     id: id ?? this.id,
     title: title ?? this.title,
     description: description ?? this.description,
+    extensions: extensions ?? this.extensions,
   );
 
   @override
@@ -935,7 +1074,10 @@ final class JsonNullSchema extends JsonSchema {
 /// JSON Schema value backed by an existing JSON-compatible map.
 final class JsonRawSchema extends JsonSchema {
   /// Creates a raw schema wrapper around [schema].
-  const JsonRawSchema(this.schema, {super.id}) : super._();
+  ///
+  /// [extensions] are merged after [schema]; keys already in [schema] (and
+  /// `$id`) win, following the same collision rule as typed schemas.
+  const JsonRawSchema(this.schema, {super.id, super.extensions}) : super._();
 
   /// JSON-compatible schema map.
   final Map<String, Object?> schema;
@@ -947,6 +1089,7 @@ final class JsonRawSchema extends JsonSchema {
     String? description,
     List<Object?>? enumValues,
     bool? nullable,
+    Map<String, Object?>? extensions,
     Map<String, Object?>? schema,
   }) {
     final updated = <String, Object?>{...schema ?? this.schema};
@@ -954,7 +1097,7 @@ final class JsonRawSchema extends JsonSchema {
     if (description != null) updated['description'] = description;
     if (enumValues != null) updated['enum'] = enumValues;
     if (nullable != null) updated['nullable'] = nullable;
-    return JsonRawSchema(updated, id: id ?? this.id);
+    return JsonRawSchema(updated, id: id ?? this.id, extensions: extensions ?? this.extensions);
   }
 
   @override
@@ -980,7 +1123,7 @@ final class JsonRawSchema extends JsonSchema {
 
   @override
   Map<String, Object?> toJson() {
-    return <String, Object?>{...schema, r'$id': ?id};
+    return _withExtensions(<String, Object?>{...schema, r'$id': ?id});
   }
 
   @override
