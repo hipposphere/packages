@@ -1,21 +1,24 @@
 # json_schema_gen
 
-Generates plain Dart JSON models from portable `@FromSchema` annotations.
+Generates plain Dart JSON models from constant JSON schemas.
 
 ```dart
 import 'package:json_schema/json_schema.dart';
 
 part 'user.g.dart';
 
+@GenerateJsonModel(name: 'User')
 const userSchema = JsonSchema.object(
   id: 'User',
   properties: {'id': JsonSchema.string()},
   required: ['id'],
 );
-
-@FromSchema(userSchema)
-typedef User = _$User;
 ```
+
+The generated part declares `User` directly. The Dart name can differ from
+the schema ID. Use `registry` to resolve union branches and `refs` to bind
+schema IDs to existing Dart types. Existing `@FromSchema` typedefs still work
+alongside public models and support generic type parameters.
 
 Add `json_schema_gen` and `build_runner` to the consuming package, then run
 `dart run build_runner build`. Generated models expose schema constants plus

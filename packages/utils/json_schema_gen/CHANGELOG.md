@@ -1,3 +1,8 @@
+## 0.2.2
+
+- Generate public classes, enums, extension types and sealed unions from
+  `@GenerateJsonModel` schema constants. Existing `@FromSchema` aliases remain supported.
+
 ## 0.2.1
 
 - Require build 5 to support current build_runner versions.

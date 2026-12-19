@@ -6,7 +6,9 @@ import 'from_schema_model_builder.dart';
 
 const _fromSchemaChecker = TypeChecker.typeNamedLiterally('FromSchema');
 
-/// Turns portable `@FromSchema` type aliases into plain Dart JSON models.
+const _generateJsonModelChecker = TypeChecker.typeNamedLiterally('GenerateJsonModel');
+
+/// Generates plain JSON models from schema constants and legacy aliases.
 final class JsonSchemaBuilderGenerator extends Generator {
   const JsonSchemaBuilderGenerator({this._formatterOptions = const FromSchemaFormatterOptions()});
 
@@ -27,12 +29,23 @@ final class JsonSchemaBuilderGenerator extends Generator {
   @override
   String? generate(LibraryReader library, BuildStep buildStep) {
     final models = library.annotatedWith(_fromSchemaChecker, throwOnUnresolved: false);
-    if (models.isEmpty) {
+    final declarations = library.annotatedWith(_generateJsonModelChecker, throwOnUnresolved: false);
+    if (models.isEmpty && declarations.isEmpty) {
       return null;
     }
-    return generateFromSchemaModels([
-      for (final model in models) buildFromSchemaModel(model.element, model.annotation),
-    ], formatterOptions: _formatterOptions);
+    final names = <String>{};
+    final specs = <FromSchemaModelSpec>[];
+    for (final model in [...models, ...declarations]) {
+      final spec = buildFromSchemaModel(model.element, model.annotation);
+      if (!names.add(spec.publicName)) {
+        throw InvalidGenerationSourceError(
+          'Duplicate generated model name ${spec.publicName}.',
+          element: model.element,
+        );
+      }
+      specs.add(spec);
+    }
+    return generateFromSchemaModels(specs, formatterOptions: _formatterOptions);
   }
 }
 

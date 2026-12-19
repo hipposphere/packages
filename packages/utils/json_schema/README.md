@@ -12,6 +12,10 @@ const user = JsonSchema.object(
 );
 ```
 
+To generate a public Dart model, add `@GenerateJsonModel(name: 'User')`
+above the schema constant and a generated part directive to the library.
+Use `json_schema_gen` 0.2.2 or later with `build_runner`.
+
 Use `JsonSchemaRegistry` to collect addressable schemas and `JsonSchema.ref`
 or `JsonSchema.componentRef` to reuse definitions. For Dart model generation,
 pair this package with `json_schema_gen`. `JsonSchema` and generated JSON model

@@ -57,6 +57,85 @@ Future<({String output, List<String> errors})> _build(String model) async {
 }
 
 void main() {
+  test('generates public object, enum and array types from schema constants', () async {
+    final result = await _build(r"""
+@GenerateJsonModel(name: 'Account')
+const account = JsonSchema.object(
+  id: 'User',
+  properties: {'name': JsonSchema.string()},
+  required: ['name'],
+);
+@GenerateJsonModel(name: 'Mode')
+const mode = JsonSchema.string(enumValues: ['active', 'inactive']);
+@GenerateJsonModel(name: 'Names')
+const names = JsonSchema.array(items: JsonSchema.string());
+""");
+    expect(result.errors, isEmpty);
+    expect(result.output, contains('final class Account implements JsonEncodable'));
+    expect(result.output, contains('const Account({required this.name})'));
+    expect(result.output, contains("static const schemaId = 'User'"));
+    expect(result.output, contains('enum Mode'));
+    expect(result.output, contains('extension type Names('));
+    expect(result.output, isNot(contains(r'_$')));
+    expect(result.output, isNot(contains('library_private_types_in_public_api')));
+    expect(result.output, isNot(contains('RequestBody')));
+  });
+
+  test('public unions coexist with legacy aliases and keep unknown variants', () async {
+    final result = await _build(r"""
+@GenerateJsonModel(name: 'Line', unknownVariant: true)
+const line = JsonSchema.oneOf(
+  [JsonSchema.componentRef('PhaseLine')],
+  discriminator: JsonDiscriminator(propertyName: 'type'),
+);
+@FromSchema(JsonSchema.object())
+typedef Other = _$Other;
+""");
+    expect(result.errors, isEmpty);
+    expect(result.output, contains('sealed class Line implements JsonEncodable'));
+    expect(result.output, contains(r'final class Line$Phase extends Line'));
+    expect(result.output, contains(r'final class Line$Unknown extends Line'));
+    expect(result.output, contains(r'final class _$Other'));
+  });
+
+  test('public references use the registered schema id and Dart type', () async {
+    final result = await _build(r"""
+class PhaseModel {}
+
+@GenerateJsonModel(
+  name: 'Envelope',
+  registry: JsonSchemaRegistry(schemas: [JsonSchema.object(id: 'Phase')]),
+  refs: [SchemaRefModel(PhaseModel, schemaId: 'Phase')],
+)
+const envelope = JsonSchema.object(
+  properties: {'line': JsonSchema.componentRef('Phase')},
+  required: ['line'],
+);
+""");
+    expect(result.errors, isEmpty);
+    expect(result.output, contains('final PhaseModel line;'));
+  });
+
+  test('reports invalid public declarations', () async {
+    final invalid = await _build("""
+@GenerateJsonModel(name: '_Private')
+const item = JsonSchema.object();
+""");
+    expect(invalid.errors.join(), contains('public Dart type name'));
+    final variable = await _build("""
+@GenerateJsonModel(name: 'Item')
+final item = const JsonSchema.object();
+""");
+    expect(variable.errors.join(), contains('top-level const'));
+    final duplicate = await _build("""
+@GenerateJsonModel(name: 'Item')
+const item = JsonSchema.object();
+@GenerateJsonModel(name: 'Item')
+const other = JsonSchema.object();
+""");
+    expect(duplicate.errors.join(), contains('Duplicate generated model name Item'));
+  });
+
   test('generates a sealed union from an explicit mapping', () async {
     final result = await _build(r'''
 @FromSchema(
