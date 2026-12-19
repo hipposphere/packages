@@ -68,17 +68,47 @@ FromSchemaModelSpec buildFromSchemaModel(
   ConstantReader reader, {
   FromSchemaModelSource source = FromSchemaModelSource.json,
 }) {
-  if (element is! TypeAliasElement) {
-    throw InvalidGenerationSourceError(
-      '@${_annotationName(source)} can only be used on type aliases.',
-      element: element,
-    );
+  final String publicName;
+  final String backingClassName;
+  final List<TypeParameterSpec> typeParameters;
+  final DartObject schemaObject;
+  if (reader.peek('name') case final name?) {
+    if (element is! TopLevelVariableElement || !element.isConst) {
+      throw InvalidGenerationSourceError(
+        '@GenerateJsonModel requires a top-level const JsonSchema variable.',
+        element: element,
+      );
+    }
+    final value = element.computeConstantValue();
+    if (value == null || value.isNull) {
+      throw InvalidGenerationSourceError(
+        '@GenerateJsonModel requires a constant schema value.',
+        element: element,
+      );
+    }
+    publicName = name.stringValue;
+    if (!RegExp(r'^[A-Z][a-zA-Z0-9_]*$').hasMatch(publicName)) {
+      throw InvalidGenerationSourceError(
+        '@GenerateJsonModel name must be a public Dart type name starting with an uppercase letter.',
+        element: element,
+      );
+    }
+    schemaObject = value;
+    backingClassName = publicName;
+    typeParameters = const [];
+  } else {
+    if (element is! TypeAliasElement) {
+      throw InvalidGenerationSourceError(
+        '@${_annotationName(source)} can only be used on type aliases.',
+        element: element,
+      );
+    }
+    publicName = element.displayName;
+    backingClassName = '_\$$publicName';
+    typeParameters = _typeParameterSpecs(element);
+    schemaObject = reader.read('schema').objectValue;
   }
-
-  final sourceSchema = jsonSchemaFromDartObject(
-    reader.read('schema').objectValue,
-    element: element,
-  );
+  final sourceSchema = jsonSchemaFromDartObject(schemaObject, element: element);
 
   final registryReader = reader.read('registry');
   JsonSchemaRegistry? registry;
@@ -97,8 +127,6 @@ FromSchemaModelSpec buildFromSchemaModel(
     registry: registry,
     element: element,
   );
-  final typeParameters = _typeParameterSpecs(element);
-  final publicName = element.displayName;
   final schemaId = _schemaIdForModel(sourceSchema, schema, publicName);
   final schemasById = _schemasById(registry);
   final lookup = _SchemaLookup(element: element, schemasById: schemasById, refModels: refModels);
@@ -108,7 +136,11 @@ FromSchemaModelSpec buildFromSchemaModel(
     unknownVariant: reader.peek('unknownVariant')?.boolValue ?? false,
   );
   final rootUnion = _isDiscriminatedUnion(schema)
-      ? unions.root(schema as JsonCompositeSchema, publicName: publicName)
+      ? unions.root(
+          schema as JsonCompositeSchema,
+          publicName: publicName,
+          className: backingClassName,
+        )
       : null;
   if (rootUnion != null && typeParameters.isNotEmpty) {
     throw InvalidGenerationSourceError(
@@ -119,7 +151,7 @@ FromSchemaModelSpec buildFromSchemaModel(
   final typingSchema = rootUnion == null ? unions.inline(schema, ownerName: publicName) : schema;
   return FromSchemaModelSpec(
     publicName: publicName,
-    backingClassName: '_\$$publicName',
+    backingClassName: backingClassName,
     schema: typingSchema,
     emittedSchema: _resolveDiscriminators(schema, lookup),
     unions: [?rootUnion, ...unions.inlineUnions],
@@ -283,9 +315,10 @@ String generateFromSchemaModels(
   final library = Library((builder) => builder.body.addAll(models.expand(_modelSpecs)));
   // Generated model expressions intentionally retain their explicit type names.
   // Public union variants wrap typedefs of private generated backing classes.
-  const ignoreForFile =
+  final legacy = models.any((model) => model.backingClassName != model.publicName);
+  final ignoreForFile =
       '// ignore_for_file: unused_element, unused_field, '
-      'library_private_types_in_public_api, '
+      "${legacy ? 'library_private_types_in_public_api, ' : ''}"
       'hippo_analysis_plugin/prefer_dot_shorthands\n';
   return formatterOptions.createFormatter().format(
     '$ignoreForFile${library.accept(DartEmitter())}',

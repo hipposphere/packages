@@ -1,3 +1,7 @@
+## 0.2.3
+
+- Add `@GenerateJsonModel` to declare a public model on a top-level schema constant.
+
 ## 0.2.2
 
 - Add `JsonObjectSchema.definitions`, serialized under `$defs`, for named

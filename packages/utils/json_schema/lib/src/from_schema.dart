@@ -1,6 +1,36 @@
 import 'json_schema.dart';
 import 'json_schema_registry.dart';
 
+/// Generates a public Dart model from a top-level constant schema.
+///
+/// ```dart
+/// @GenerateJsonModel(name: 'User')
+/// const userSchema = JsonSchema.object(properties: {'name': JsonSchema.string()});
+/// ```
+///
+/// Add a generated part to the library and run `dart run build_runner build`.
+/// For models with Dart type parameters, use [FromSchema] on a typedef.
+final class GenerateJsonModel {
+  const GenerateJsonModel({
+    required this.name,
+    this.registry,
+    this.refs = const [],
+    this.unknownVariant = false,
+  });
+
+  /// Public Dart type name, independent of the schema's identifier.
+  final String name;
+
+  /// Resolves schema references, including discriminated union branches.
+  final JsonSchemaRegistry? registry;
+
+  /// Existing Dart model types for referenced schemas.
+  final List<SchemaRefModel> refs;
+
+  /// Preserve unknown discriminator values in an unknown variant.
+  final bool unknownVariant;
+}
+
 /// Generates a Dart model type from a const JSON Schema.
 ///
 /// Use this on a type alias whose target is the generated private backing

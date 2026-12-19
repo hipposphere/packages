@@ -23,7 +23,7 @@ final class UnionModelSpec {
   /// Type name used by callers and in `switch` patterns.
   final String publicName;
 
-  /// Declared sealed class name, `_$Name` for root unions.
+  /// Declared sealed class name, `_$Name` for legacy root unions.
   final String className;
 
   /// Whether the union is the `@FromSchema` model itself rather than an inline
@@ -125,8 +125,12 @@ final class _UnionCollector {
   final bool unknownVariant;
   final List<UnionModelSpec> inlineUnions = <UnionModelSpec>[];
 
-  UnionModelSpec root(JsonCompositeSchema schema, {required String publicName}) {
-    return _build(schema, publicName: publicName, className: '_\$$publicName', isRoot: true);
+  UnionModelSpec root(
+    JsonCompositeSchema schema, {
+    required String publicName,
+    required String className,
+  }) {
+    return _build(schema, publicName: publicName, className: className, isRoot: true);
   }
 
   /// Returns [schema] with inline discriminated unions in its properties and
